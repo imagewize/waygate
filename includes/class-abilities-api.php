@@ -472,6 +472,12 @@ class Abilities_API {
 		$new_content = Text_Replace::apply( $content, $texts, $links, $images );
 
 		if ( $apply ) {
+			// WordPress saves a revision of the new content on update, so a page that has
+			// never been revised would have no copy of what it held before this edit.
+			if ( $new_content !== $stored && ! wp_get_post_revisions( $page->ID ) ) {
+				wp_save_post_revision( $page->ID );
+			}
+
 			$result = wp_update_post(
 				array(
 					'ID'           => $page->ID,
