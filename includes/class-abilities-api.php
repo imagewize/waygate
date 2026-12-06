@@ -10,7 +10,8 @@ namespace Imagewize\Waygate;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Registers the waygate/list-patterns, waygate/get-pattern and waygate/create-page abilities.
+ * Registers the waygate/list-patterns, waygate/get-pattern, waygate/create-page and
+ * waygate/update-page-section abilities.
  *
  * Until 1.1.0 these were named elayne/* and assigned to a "content" category that
  * nothing registers, so WordPress rejected both with a _doing_it_wrong notice and
@@ -279,6 +280,173 @@ class Abilities_API {
 					'annotations'  => array( 'idempotent' => true ),
 				),
 			)
+		);
+
+		wp_register_ability(
+			'waygate/update-page-section',
+			array(
+				'label'               => __( 'Update Page Section', 'waygate' ),
+				'description'         => __( 'Applies text, link and image replacements to an existing page built from patterns. Find strings come verbatim from the page content (or from waygate/get-pattern for its source pattern) and match whole text runs, never parts of one. Dry run by default; applying to a published page needs allow_published. Returns warnings for finds that matched nothing.', 'waygate' ),
+				'category'            => 'waygate',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'properties' => array(
+						'page_id' => array(
+							'type'        => 'integer',
+							'description' => 'ID of the page to edit.',
+						),
+						'texts'   => self::pair_list_schema(),
+						'links'   => self::pair_list_schema(),
+						'images'  => array(
+							'type'  => 'array',
+							'items' => array(
+								'type'       => 'object',
+								'properties' => array(
+									'n'  => array( 'type' => 'integer' ),
+									'id' => array( 'type' => 'integer' ),
+								),
+								'required'             => array( 'n', 'id' ),
+								'additionalProperties' => false,
+							),
+						),
+						'apply'           => array(
+							'type'    => 'boolean',
+							'default' => false,
+						),
+						'allow_published' => array(
+							'type'    => 'boolean',
+							'default' => false,
+						),
+					),
+					'required'   => array( 'page_id' ),
+				),
+				'output_schema'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'success'  => array( 'type' => 'boolean' ),
+						'applied'  => array( 'type' => 'boolean' ),
+						'page_id'  => array( 'type' => 'integer' ),
+						'status'   => array( 'type' => 'string' ),
+						'changed'  => array( 'type' => 'boolean' ),
+						'warnings' => array(
+							'type'  => 'array',
+							'items' => array( 'type' => 'string' ),
+						),
+					),
+				),
+				'execute_callback'    => function ( array $params ): array {
+					$result = self::update_page_section( $params );
+
+					if ( is_wp_error( $result ) ) {
+						return array(
+							'success' => false,
+							'error'   => $result->get_error_message(),
+						);
+					}
+
+					return $result;
+				},
+				'permission_callback' => fn() => current_user_can( 'edit_pages' ),
+				'meta'                => array(
+					'public'       => true,
+					'show_in_rest' => true,
+					'annotations'  => array( 'idempotent' => true ),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Apply text, link and image replacements to an existing page's content.
+	 *
+	 * The same whole-text-run rules as create-page, against the page's stored markup:
+	 * finds come verbatim from the page (or its source pattern), image pairs address
+	 * the page's image slots, numbered from 0 in document order. Dry run by default;
+	 * applying to a published page needs allow_published, and WordPress saves a
+	 * revision on apply so a bad edit rolls back in the editor.
+	 *
+	 * @param array $params Ability input.
+	 * @return array|\WP_Error Result array, or an error.
+	 */
+	private static function update_page_section( array $params ) {
+		$page = get_post( (int) ( $params['page_id'] ?? 0 ) );
+
+		if ( ! $page || 'page' !== $page->post_type ) {
+			return new \WP_Error( 'waygate_page_not_found', 'Page not found.' );
+		}
+
+		if ( ! current_user_can( 'edit_post', $page->ID ) ) {
+			return new \WP_Error( 'waygate_page_forbidden', 'You are not allowed to edit this page.' );
+		}
+
+		$apply = ! empty( $params['apply'] );
+
+		if ( $apply && 'publish' === $page->post_status && empty( $params['allow_published'] ) ) {
+			return new \WP_Error( 'waygate_page_published', 'Page is published; pass allow_published to apply changes.' );
+		}
+
+		$content = wp_unslash( $page->post_content );
+		$slots   = Text_Replace::images( $content );
+		$images  = array();
+		$warnings = array();
+
+		$image_pairs = is_array( $params['images'] ?? null ) ? $params['images'] : array();
+
+		foreach ( $image_pairs as $pair ) {
+			if ( ! is_array( $pair ) || ! isset( $pair['n'], $pair['id'] ) || ! isset( $slots[ (int) $pair['n'] ] ) ) {
+				$warnings[] = isset( $pair['n'] )
+					? sprintf( 'Image slot %d does not exist on this page; see its image slots in document order.', (int) $pair['n'] )
+					: 'An image pair is missing n or id.';
+				continue;
+			}
+
+			$slot = $slots[ (int) $pair['n'] ];
+			$url  = Pattern_Lab::attachment_image_url( (int) $pair['id'] );
+
+			if ( '' === $url ) {
+				$warnings[] = sprintf( 'Image slot %d: attachment %d was not found; keeping the original image.', (int) $pair['n'], (int) $pair['id'] );
+				continue;
+			}
+
+			$images[ $slot['url'] ] = array(
+				'url' => $url,
+				'alt' => Pattern_Lab::attachment_alt( (int) $pair['id'] ),
+				'id'  => (int) $pair['id'],
+			);
+		}
+
+		$texts = Text_Replace::pairs_to_map( $params['texts'] ?? array(), 'sanitize_text_field' );
+		$links = Text_Replace::pairs_to_map( $params['links'] ?? array(), 'esc_url_raw' );
+
+		$warnings = array_merge(
+			$warnings,
+			Text_Replace::unmatched( $content, $texts, $links ),
+			Text_Replace::unmatched_images( $content, $images )
+		);
+
+		$new_content = Text_Replace::apply( $content, $texts, $links, $images );
+
+		if ( $apply ) {
+			$result = wp_update_post(
+				array(
+					'ID'           => $page->ID,
+					'post_content' => wp_slash( $new_content ),
+				),
+				true
+			);
+
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+		}
+
+		return array(
+			'success'  => true,
+			'applied'  => $apply,
+			'page_id'  => $page->ID,
+			'status'   => $page->post_status,
+			'changed'  => $new_content !== $content,
+			'warnings' => $warnings,
 		);
 	}
 }
