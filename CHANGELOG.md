@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`waygate/update-post-text` ability.** Replaces text and link targets in a post or page with the same whole-text-run rules as `update-page-section`, minus images. A find that matches more than one text run is refused (`waygate_post_ambiguous`). Dry run by default, `allow_published` for live posts, the pre-edit content is kept as a revision. Only `page` and `post` are editable; the new `waygate_editable_post_types` filter adds more. Replaces the separate Agent Post Text plugin (`agent/update-post-text`), whose ability matched parts of a text run, did not sanitize replacements and accepted any post type.
+
+### Changed
+- `update-page-section` and `update-post-text` share one load-and-guard step and one save step. Error codes and messages for pages are unchanged.
+
+### Removed
+- Empty tracked file `aygate.php` (a typo copy of `waygate.php`).
+
 ## [1.5.0] - 2026-12-06
 
 ### Added

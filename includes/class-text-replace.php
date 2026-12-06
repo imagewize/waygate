@@ -244,6 +244,39 @@ class Text_Replace {
 	}
 
 	/**
+	 * How many replaceable text runs equal a string: HTML text runs and text block
+	 * attributes, whole-run matches only, so a replacement can tell an ambiguous find
+	 * from a unique one.
+	 *
+	 * @param string $content Block markup.
+	 * @param string $find    Text to count.
+	 * @return int
+	 */
+	public static function count_text( string $content, string $find ): int {
+		$find  = trim( $find );
+		$count = 0;
+
+		foreach ( self::tokens( $content ) as $token ) {
+			if ( is_string( $token ) ) {
+				foreach ( self::html_texts( $token ) as $text ) {
+					if ( $text === $find ) {
+						++$count;
+					}
+				}
+				continue;
+			}
+
+			foreach ( $token['attrs'] as $key => $value ) {
+				if ( self::is_text_attr( (string) $key, $value ) && trim( $value ) === $find ) {
+					++$count;
+				}
+			}
+		}
+
+		return $count;
+	}
+
+	/**
 	 * Distinct link targets in block markup: `href` on links and `url`/`href` block attributes.
 	 *
 	 * @param string $content Block markup.

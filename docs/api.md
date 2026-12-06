@@ -8,6 +8,7 @@
 | `waygate/get-pattern` | Server | `edit_posts` | One pattern's markup plus the exact `texts`, `links` and numbered image slots that `create-page` can replace (`slug`) |
 | `waygate/create-page` | Server | `publish_pages` | Creates a page from an ordered list of patterns (`title`, `patterns`, `status`); returns `warnings` |
 | `waygate/update-page-section` | Server | `edit_pages` | Applies text, link and image replacements to an existing page (`page_id`, `texts`, `links`, `images`, `apply`, `allow_published`); dry run by default |
+| `waygate/update-post-text` | Server | `edit_posts` | Replaces text and link targets in a post or page; dry run by default; a find that matches more than one text run is refused (`post_id`, `texts`, `links`, `apply`, `allow_published`) |
 | `waygate/insert-pattern` | Block editor | — | Inserts a pattern (`slug`) at the cursor |
 
 The server abilities are in the `waygate` category and exposed over REST at
@@ -76,6 +77,29 @@ attachment.
 - Image slots are deduplicated by URL: replacing one slot rewrites every occurrence of that URL
   (reported in `warnings`), and slots left unfilled keep the original image (also reported).
 
+### Editing post text
+
+`waygate/update-post-text` is the lighter sibling of `update-page-section`, for posts as well as
+pages. It takes `texts` and `links` pairs only (no images, no pattern expansion):
+
+```json
+{
+  "post_id": 42,
+  "texts": [{ "find": "Our spring sale starts Monday.", "replace": "Our summer sale starts Friday." }]
+}
+```
+
+- Same whole-text-run rule: a find matches a whole run of text or a whole text attribute, never
+  part of one, and replacements are plain text, so markup cannot be injected.
+- A find that matches **more than one** text run is an error (`waygate_post_ambiguous`), so a
+  short find cannot rewrite text elsewhere in the post. A find that matches nothing is reported in
+  `warnings`.
+- Dry run by default; the response lists `changes` (`before`/`after`). Applying to anything but a
+  draft or pending post needs `allow_published: true`. WordPress saves a revision on apply, and the
+  pre-edit content is kept as one even on a post that has never been revised.
+- Only `page` and `post` are editable. Add other types (a product's long description, say) with the
+  `waygate_editable_post_types` filter. The caller needs `edit_post` for that post.
+
 ## REST endpoints
 
 | Method | Endpoint | Permission | What it does |
@@ -97,6 +121,7 @@ curl -u "user:application password" -X POST https://example.com/wp-json/waygate/
 
 | Filter | Default | Use |
 |---|---|---|
+| `waygate_editable_post_types` | `['page', 'post']` | Post types `waygate/update-post-text` may edit |
 | `waygate_pattern_prefixes` | `['elayne/']`, plus `aludra/` when Aludra patterns are on | Pattern slug prefixes Waygate offers; add your theme's |
 | `waygate_verticals` | `food-beverage`, `legal`, `plumbing`, `salon`, `spa` | Vertical slugs for the Vertical select |
 | `waygate_structural_categories` | header, footer and page categories | Categories never offered as page sections |
