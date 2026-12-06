@@ -286,22 +286,22 @@ class Abilities_API {
 			'waygate/update-page-section',
 			array(
 				'label'               => __( 'Update Page Section', 'waygate' ),
-				'description'         => __( 'Applies text, link and image replacements to an existing page built from patterns. Find strings come verbatim from the page content (or from waygate/get-pattern for its source pattern) and match whole text runs, never parts of one. Dry run by default; applying to a published page needs allow_published. Returns warnings for finds that matched nothing.', 'waygate' ),
+				'description'         => __( 'Applies text, link and image replacements to an existing page built from patterns. Find strings come verbatim from the page content (or from waygate/get-pattern for its source pattern) and match whole text runs, never parts of one. Stored wp:pattern references are inlined first so they can be edited. Dry run by default; applying to anything but a draft or pending page needs allow_published. Returns warnings for finds that matched nothing.', 'waygate' ),
 				'category'            => 'waygate',
 				'input_schema'        => array(
 					'type'       => 'object',
 					'properties' => array(
-						'page_id' => array(
+						'page_id'         => array(
 							'type'        => 'integer',
 							'description' => 'ID of the page to edit.',
 						),
-						'texts'   => self::pair_list_schema(),
-						'links'   => self::pair_list_schema(),
-						'images'  => array(
+						'texts'           => self::pair_list_schema(),
+						'links'           => self::pair_list_schema(),
+						'images'          => array(
 							'type'  => 'array',
 							'items' => array(
-								'type'       => 'object',
-								'properties' => array(
+								'type'                 => 'object',
+								'properties'           => array(
 									'n'  => array( 'type' => 'integer' ),
 									'id' => array( 'type' => 'integer' ),
 								),
@@ -361,14 +361,17 @@ class Abilities_API {
 	 *
 	 * The same whole-text-run rules as create-page, against the page's stored markup:
 	 * finds come verbatim from the page (or its source pattern), image pairs address
-	 * the page's image slots, numbered from 0 in document order. Dry run by default;
-	 * applying to a published page needs allow_published, and WordPress saves a
-	 * revision on apply so a bad edit rolls back in the editor.
+	 * the page's image slots, numbered from 0 in document order. When replacements are
+	 * requested, stored wp:pattern references are inlined first (as create-page does
+	 * once any section carries pairs), so reference-built pages are editable too.
+	 * Dry run by default; applying to anything but a draft, pending or auto-draft page
+	 * needs allow_published, and WordPress saves a revision on apply so a bad edit
+	 * rolls back in the editor.
 	 *
 	 * @param array $params Ability input.
 	 * @return array|\WP_Error Result array, or an error.
 	 */
-	private static function update_page_section( array $params ) {
+	public static function update_page_section( array $params ) {
 		$page = get_post( (int) ( $params['page_id'] ?? 0 ) );
 
 		if ( ! $page || 'page' !== $page->post_type ) {
@@ -381,30 +384,54 @@ class Abilities_API {
 
 		$apply = ! empty( $params['apply'] );
 
-		if ( $apply && 'publish' === $page->post_status && empty( $params['allow_published'] ) ) {
-			return new \WP_Error( 'waygate_page_published', 'Page is published; pass allow_published to apply changes.' );
+		if ( $apply && ! in_array( $page->post_status, array( 'draft', 'pending', 'auto-draft' ), true ) && empty( $params['allow_published'] ) ) {
+			return new \WP_Error(
+				'waygate_page_protected',
+				sprintf( 'Page status is "%s"; pass allow_published to apply changes.', $page->post_status )
+			);
 		}
 
-		$content = wp_unslash( $page->post_content );
-		$slots   = Text_Replace::images( $content );
-		$images  = array();
+		// get_post() already returns unslashed content, so backslashes in block JSON are
+		// intact here; wp_slash() on the write below restores the slashed form
+		// wp_update_post() expects, keeping the round trip lossless.
+		$stored = $page->post_content;
+
+		$has_pairs = ! empty( $params['texts'] ) || ! empty( $params['links'] ) || ! empty( $params['images'] );
+		$content   = $has_pairs ? Pattern_Lab::expand_pattern_references( $stored ) : $stored;
+
+		$slots    = Text_Replace::images( $content );
+		$images   = array();
 		$warnings = array();
+
+		if ( $content !== $stored ) {
+			$warnings[] = 'wp:pattern references in the page were expanded so replacements can match; apply stores them inline.';
+		}
 
 		$image_pairs = is_array( $params['images'] ?? null ) ? $params['images'] : array();
 
 		foreach ( $image_pairs as $pair ) {
-			if ( ! is_array( $pair ) || ! isset( $pair['n'], $pair['id'] ) || ! isset( $slots[ (int) $pair['n'] ] ) ) {
-				$warnings[] = isset( $pair['n'] )
-					? sprintf( 'Image slot %d does not exist on this page; see its image slots in document order.', (int) $pair['n'] )
-					: 'An image pair is missing n or id.';
+			if ( ! is_array( $pair ) ) {
+				$warnings[] = 'An image pair must be an object with "n" and "id"; got ' . gettype( $pair ) . '.';
 				continue;
 			}
 
-			$slot = $slots[ (int) $pair['n'] ];
+			if ( ! isset( $pair['n'], $pair['id'] ) || ! is_numeric( $pair['n'] ) || ! is_numeric( $pair['id'] ) ) {
+				$warnings[] = 'An image pair is missing a numeric "n" or "id".';
+				continue;
+			}
+
+			$n = (int) $pair['n'];
+
+			if ( ! isset( $slots[ $n ] ) ) {
+				$warnings[] = sprintf( 'Image slot %d does not exist on this page; see its image slots in document order.', $n );
+				continue;
+			}
+
+			$slot = $slots[ $n ];
 			$url  = Pattern_Lab::attachment_image_url( (int) $pair['id'] );
 
 			if ( '' === $url ) {
-				$warnings[] = sprintf( 'Image slot %d: attachment %d was not found; keeping the original image.', (int) $pair['n'], (int) $pair['id'] );
+				$warnings[] = sprintf( 'Image slot %d: attachment %d was not found; keeping the original image.', $n, (int) $pair['id'] );
 				continue;
 			}
 
@@ -413,6 +440,24 @@ class Abilities_API {
 				'alt' => Pattern_Lab::attachment_alt( (int) $pair['id'] ),
 				'id'  => (int) $pair['id'],
 			);
+		}
+
+		if ( ! empty( $images ) && count( $images ) < count( $slots ) ) {
+			$warnings[] = sprintf( 'Kept the original image for %d of %d image slots.', count( $slots ) - count( $images ), count( $slots ) );
+		}
+
+		// Slots are deduplicated by URL, so one replacement rewrites every occurrence of it.
+		foreach ( array_keys( $images ) as $old_url ) {
+			$encoded     = htmlspecialchars( $old_url, ENT_QUOTES, 'UTF-8' );
+			$occurrences = substr_count( $content, $old_url );
+
+			if ( $encoded !== $old_url ) {
+				$occurrences += substr_count( $content, $encoded );
+			}
+
+			if ( $occurrences > 1 ) {
+				$warnings[] = sprintf( 'Image %s appears %d times on this page; replacing its slot replaces every occurrence.', $old_url, $occurrences );
+			}
 		}
 
 		$texts = Text_Replace::pairs_to_map( $params['texts'] ?? array(), 'sanitize_text_field' );
@@ -445,7 +490,7 @@ class Abilities_API {
 			'applied'  => $apply,
 			'page_id'  => $page->ID,
 			'status'   => $page->post_status,
-			'changed'  => $new_content !== $content,
+			'changed'  => $new_content !== $stored,
 			'warnings' => $warnings,
 		);
 	}

@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **`waygate/update-page-section` ability.** Edits an existing page built from patterns: applies the same whole-text-run text, link and image-slot replacements as `waygate/create-page`, but against the page's stored markup. Dry run by default (`apply: false`), refuses published pages without `allow_published: true`, and reports `warnings` for finds that matched nothing. Closes the "edit a pattern on a page" gap for agents.
+- **`waygate/update-page-section` ability.** Edits an existing page built from patterns: applies the same whole-text-run text, link and image-slot replacements as `waygate/create-page`, but against the page's stored markup. Stored `wp:pattern` references are inlined first, so pages created from plain slugs are editable too. Dry run by default (`apply: false`), refuses anything but draft/pending/auto-draft pages without `allow_published: true`, and reports `warnings` for finds that matched nothing. Closes the "edit a pattern on a page" gap for agents.
 
 ## [1.4.0] - 2026-11-26
 

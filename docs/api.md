@@ -7,7 +7,7 @@
 | `waygate/list-patterns` | Server | `edit_posts` | Lists patterns; optional `category` filter, e.g. `hero` |
 | `waygate/get-pattern` | Server | `edit_posts` | One pattern's markup plus the exact `texts`, `links` and numbered image slots that `create-page` can replace (`slug`) |
 | `waygate/create-page` | Server | `publish_pages` | Creates a page from an ordered list of patterns (`title`, `patterns`, `status`); returns `warnings` |
-| `waygate/update-page-section` | Server | `edit_pages` | Applies text, link and image replacements to an existing page (`page_id`, `texts`, `links`, `images`, `apply`); dry run by default |
+| `waygate/update-page-section` | Server | `edit_pages` | Applies text, link and image replacements to an existing page (`page_id`, `texts`, `links`, `images`, `apply`, `allow_published`); dry run by default |
 | `waygate/insert-pattern` | Block editor | — | Inserts a pattern (`slug`) at the cursor |
 
 The server abilities are in the `waygate` category and exposed over REST at
@@ -65,10 +65,16 @@ attachment.
 
 - Finds come verbatim from the page's own content (or from `waygate/get-pattern` for its source
   pattern); image pairs address the page's image slots, numbered from 0 in document order.
+- A page stored as `wp:pattern` references (create-page with plain slugs) is inlined first when
+  replacements are given, so its texts, links and image slots can match; `apply` stores the page
+  with the references expanded, and a warning says so.
 - Dry run by default: with `apply` omitted or false nothing is written; the response reports
   `changed` and `warnings` for finds that matched nothing.
-- Applying to a published page needs `allow_published: true`. WordPress saves a revision on
-  apply, so a bad edit rolls back in the editor.
+- Applying to anything but a draft, pending or auto-draft page (publish, private, future, …)
+  needs `allow_published: true`. WordPress saves a revision on apply, so a bad edit rolls back
+  in the editor.
+- Image slots are deduplicated by URL: replacing one slot rewrites every occurrence of that URL
+  (reported in `warnings`), and slots left unfilled keep the original image (also reported).
 
 ## REST endpoints
 
