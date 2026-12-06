@@ -86,6 +86,17 @@ function wp_update_post( array $args, bool $wp_error = false ): int|WP_Error {
 	return $id;
 }
 
+$GLOBALS['wp_revisions'] = [];
+
+function wp_get_post_revisions( int $post_id ): array {
+	return $GLOBALS['wp_revisions'][ $post_id ] ?? [];
+}
+
+function wp_save_post_revision( int $post_id ): int {
+	$GLOBALS['wp_revisions'][ $post_id ][] = $GLOBALS['wp_posts'][ $post_id ]['post_content'] ?? '';
+	return count( $GLOBALS['wp_revisions'][ $post_id ] );
+}
+
 $GLOBALS['wp_options']   = [];
 $GLOBALS['wp_abilities'] = [];
 

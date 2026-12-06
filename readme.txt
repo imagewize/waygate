@@ -4,7 +4,7 @@ Tags: patterns, page-builder, ai, block-theme, gutenberg
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 8.3
-Stable tag: 1.5.0
+Stable tag: 1.6.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -75,6 +75,12 @@ Yes. Waygate exposes REST endpoints (`GET /wp-json/waygate/v1/patterns`, `POST /
 
 == Changelog ==
 
+= 1.6.0 =
+* Added: `waygate/update-post-text` ability — replace text and link targets in a post or page without touching block markup; dry run by default, a find matching more than one text run is refused, `allow_published` guard for live posts
+* Added: `waygate_editable_post_types` filter (default `page`, `post`)
+* Changed: `update-page-section` and `update-post-text` share their guard and save steps; page error codes are unchanged
+* Removed: empty `aygate.php`
+
 = 1.5.0 =
 * Added: `waygate/update-page-section` ability — edit an existing pattern-built page from agents or REST with text, link and image-slot replacements; dry run by default, `allow_published` guard for non-draft pages, stored `wp:pattern` references inlined so pages created from plain slugs are editable
 
@@ -129,6 +135,9 @@ limit WordPress.org enforces. The complete history is in CHANGELOG.md:
 https://github.com/imagewize/waygate/blob/main/CHANGELOG.md
 
 == Upgrade Notice ==
+
+= 1.6.0 =
+Adds the `waygate/update-post-text` ability for editing post text, replacing the separate Agent Post Text plugin. No breaking changes.
 
 = 1.5.0 =
 Adds the `waygate/update-page-section` ability for editing existing pattern-built pages. No breaking changes.

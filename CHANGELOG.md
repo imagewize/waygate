@@ -7,10 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-06
+
+### Added
+- **`waygate/update-post-text` ability.** Replaces text and link targets in a post or page with the same whole-text-run rules as `update-page-section`, minus images. A find that matches more than one text run is refused (`waygate_post_ambiguous`). Dry run by default, `allow_published` for live posts, the pre-edit content is kept as a revision. Only `page` and `post` are editable; the new `waygate_editable_post_types` filter adds more. Replaces the separate Agent Post Text plugin (`agent/update-post-text`), whose ability matched parts of a text run, did not sanitize replacements and accepted any post type.
+
+### Changed
+- `update-page-section` and `update-post-text` share one load-and-guard step and one save step. Error codes and messages for pages are unchanged.
+
+### Removed
+- Empty tracked file `aygate.php` (a typo copy of `waygate.php`).
+
 ## [1.5.0] - 2026-12-06
 
 ### Added
-- **`waygate/update-page-section` ability.** Edits an existing page built from patterns: applies the same whole-text-run text, link and image-slot replacements as `waygate/create-page`, but against the page's stored markup. Stored `wp:pattern` references are inlined first, so pages created from plain slugs are editable too. Dry run by default (`apply: false`), refuses anything but draft/pending/auto-draft pages without `allow_published: true`, and reports `warnings` for finds that matched nothing. Closes the "edit a pattern on a page" gap for agents.
+- **`waygate/update-page-section` ability.** Edits an existing page built from patterns: applies the same whole-text-run text, link and image-slot replacements as `waygate/create-page`, but against the page's stored markup. Stored `wp:pattern` references are inlined first, so pages created from plain slugs are editable too. Dry run by default (`apply: false`), refuses anything but draft/pending/auto-draft pages without `allow_published: true`, saves the pre-edit content as a revision when the page has none so the first edit can be rolled back, and reports `warnings` for finds that matched nothing. Closes the "edit a pattern on a page" gap for agents.
 
 ## [1.4.0] - 2026-11-26
 

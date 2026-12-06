@@ -10,8 +10,8 @@ namespace Imagewize\Waygate;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Registers the waygate/list-patterns, waygate/get-pattern, waygate/create-page and
- * waygate/update-page-section abilities.
+ * Registers the waygate/list-patterns, waygate/get-pattern, waygate/create-page,
+ * waygate/update-page-section and waygate/update-post-text abilities.
  *
  * Until 1.1.0 these were named elayne/* and assigned to a "content" category that
  * nothing registers, so WordPress rejected both with a _doing_it_wrong notice and
@@ -354,6 +354,224 @@ class Abilities_API {
 				),
 			)
 		);
+
+		wp_register_ability(
+			'waygate/update-post-text',
+			array(
+				'label'               => __( 'Update Post Text', 'waygate' ),
+				'description'         => __( 'Replaces visible text and link targets in a post or page without touching block markup. Find strings come verbatim from the content and match whole text runs; a find that matches more than one run is refused. Dry run by default; applying to anything but a draft or pending post needs allow_published. Returns the changes and warnings for finds that matched nothing.', 'waygate' ),
+				'category'            => 'waygate',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'properties' => array(
+						'post_id'         => array(
+							'type'        => 'integer',
+							'description' => 'ID of the post to edit.',
+						),
+						'texts'           => self::pair_list_schema(),
+						'links'           => self::pair_list_schema(),
+						'apply'           => array(
+							'type'    => 'boolean',
+							'default' => false,
+						),
+						'allow_published' => array(
+							'type'    => 'boolean',
+							'default' => false,
+						),
+					),
+					'required'   => array( 'post_id' ),
+				),
+				'output_schema'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'success'  => array( 'type' => 'boolean' ),
+						'applied'  => array( 'type' => 'boolean' ),
+						'post_id'  => array( 'type' => 'integer' ),
+						'status'   => array( 'type' => 'string' ),
+						'changed'  => array( 'type' => 'boolean' ),
+						'changes'  => array(
+							'type'  => 'array',
+							'items' => array(
+								'type'       => 'object',
+								'properties' => array(
+									'before' => array( 'type' => 'string' ),
+									'after'  => array( 'type' => 'string' ),
+								),
+							),
+						),
+						'warnings' => array(
+							'type'  => 'array',
+							'items' => array( 'type' => 'string' ),
+						),
+					),
+				),
+				'execute_callback'    => function ( array $params ): array {
+					$result = self::update_post_text( $params );
+
+					if ( is_wp_error( $result ) ) {
+						return array(
+							'success' => false,
+							'error'   => $result->get_error_message(),
+						);
+					}
+
+					return $result;
+				},
+				'permission_callback' => fn() => current_user_can( 'edit_posts' ),
+				'meta'                => array(
+					'public'       => true,
+					'show_in_rest' => true,
+					'annotations'  => array(
+						'idempotent'   => true,
+						'instructions' => 'Dry run first (apply false), review the changes, then call again with apply true.',
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Post types the text-edit abilities may touch. Products, templates and other types are
+	 * out unless a site adds them with the waygate_editable_post_types filter.
+	 *
+	 * @return string[]
+	 */
+	public static function editable_post_types(): array {
+		$types = apply_filters( 'waygate_editable_post_types', array( 'page', 'post' ) );
+
+		return array_values( array_filter( is_array( $types ) ? $types : array(), 'is_string' ) );
+	}
+
+	/**
+	 * Load a post for editing: right type, editable by the caller, and not live unless allowed.
+	 *
+	 * Error codes are waygate_{$noun}_not_found, _forbidden and _protected, so the page ability
+	 * keeps the codes it has always returned.
+	 *
+	 * @param array    $params Ability input (post id under $id_key, apply, allow_published).
+	 * @param string   $id_key Input key holding the post ID.
+	 * @param string[] $types  Allowed post types.
+	 * @param string   $noun   Lowercase noun for messages and error codes, e.g. "page".
+	 * @return \WP_Post|\WP_Error
+	 */
+	private static function load_editable_post( array $params, string $id_key, array $types, string $noun ) {
+		$post = get_post( (int) ( $params[ $id_key ] ?? 0 ) );
+
+		if ( ! $post || ! in_array( $post->post_type, $types, true ) ) {
+			return new \WP_Error( "waygate_{$noun}_not_found", ucfirst( $noun ) . ' not found.' );
+		}
+
+		if ( ! current_user_can( 'edit_post', $post->ID ) ) {
+			return new \WP_Error( "waygate_{$noun}_forbidden", "You are not allowed to edit this {$noun}." );
+		}
+
+		if ( ! empty( $params['apply'] ) && ! in_array( $post->post_status, array( 'draft', 'pending', 'auto-draft' ), true ) && empty( $params['allow_published'] ) ) {
+			return new \WP_Error(
+				"waygate_{$noun}_protected",
+				sprintf( ucfirst( $noun ) . ' status is "%s"; pass allow_published to apply changes.', $post->post_status )
+			);
+		}
+
+		return $post;
+	}
+
+	/**
+	 * Store edited content, keeping what the post held before as a revision.
+	 *
+	 * WordPress saves a revision of the new content on update, so a post that has never
+	 * been revised would otherwise have no copy of its previous content.
+	 *
+	 * @param \WP_Post $post    Post being edited.
+	 * @param string   $stored  Content before the edit.
+	 * @param string   $content Content after the edit.
+	 * @return true|\WP_Error
+	 */
+	private static function save_content( $post, string $stored, string $content ) {
+		if ( $content !== $stored && ! wp_get_post_revisions( $post->ID ) ) {
+			wp_save_post_revision( $post->ID );
+		}
+
+		$result = wp_update_post(
+			array(
+				'ID'           => $post->ID,
+				'post_content' => wp_slash( $content ),
+			),
+			true
+		);
+
+		return is_wp_error( $result ) ? $result : true;
+	}
+
+	/**
+	 * Replace text and link targets in a post's content, leaving block markup alone.
+	 *
+	 * Same whole-text-run rules as update-page-section, for posts as well as pages, minus
+	 * images and pattern expansion. Unlike the page ability, a find that matches more than
+	 * one text run is an error, so a short find cannot rewrite text elsewhere in the post.
+	 * Dry run by default; WordPress keeps a revision on apply.
+	 *
+	 * @param array $params Ability input.
+	 * @return array|\WP_Error Result array, or an error.
+	 */
+	public static function update_post_text( array $params ) {
+		$post = self::load_editable_post( $params, 'post_id', self::editable_post_types(), 'post' );
+
+		if ( is_wp_error( $post ) ) {
+			return $post;
+		}
+
+		$texts = Text_Replace::pairs_to_map( $params['texts'] ?? array(), 'sanitize_text_field' );
+		$links = Text_Replace::pairs_to_map( $params['links'] ?? array(), 'esc_url_raw' );
+
+		if ( empty( $texts ) && empty( $links ) ) {
+			return new \WP_Error( 'waygate_post_no_replacements', 'Give at least one text or link pair.' );
+		}
+
+		$stored = $post->post_content;
+
+		foreach ( array_keys( $texts ) as $find ) {
+			$count = Text_Replace::count_text( $stored, (string) $find );
+
+			if ( $count > 1 ) {
+				return new \WP_Error(
+					'waygate_post_ambiguous',
+					sprintf( 'Find "%1$s" matched %2$d text runs; exactly one match is required.', $find, $count )
+				);
+			}
+		}
+
+		$new_content = Text_Replace::apply( $stored, $texts, $links );
+		$unmatched   = Text_Replace::unmatched( $stored, $texts, $links );
+		$changes     = array();
+
+		foreach ( $texts as $find => $replace ) {
+			if ( ! in_array( (string) $find, $unmatched, true ) ) {
+				$changes[] = array(
+					'before' => (string) $find,
+					'after'  => $replace,
+				);
+			}
+		}
+
+		$apply = ! empty( $params['apply'] );
+
+		if ( $apply ) {
+			$saved = self::save_content( $post, $stored, $new_content );
+
+			if ( is_wp_error( $saved ) ) {
+				return $saved;
+			}
+		}
+
+		return array(
+			'success'  => true,
+			'applied'  => $apply,
+			'post_id'  => $post->ID,
+			'status'   => $post->post_status,
+			'changed'  => $new_content !== $stored,
+			'changes'  => $changes,
+			'warnings' => $unmatched,
+		);
 	}
 
 	/**
@@ -372,24 +590,13 @@ class Abilities_API {
 	 * @return array|\WP_Error Result array, or an error.
 	 */
 	public static function update_page_section( array $params ) {
-		$page = get_post( (int) ( $params['page_id'] ?? 0 ) );
+		$page = self::load_editable_post( $params, 'page_id', array( 'page' ), 'page' );
 
-		if ( ! $page || 'page' !== $page->post_type ) {
-			return new \WP_Error( 'waygate_page_not_found', 'Page not found.' );
-		}
-
-		if ( ! current_user_can( 'edit_post', $page->ID ) ) {
-			return new \WP_Error( 'waygate_page_forbidden', 'You are not allowed to edit this page.' );
+		if ( is_wp_error( $page ) ) {
+			return $page;
 		}
 
 		$apply = ! empty( $params['apply'] );
-
-		if ( $apply && ! in_array( $page->post_status, array( 'draft', 'pending', 'auto-draft' ), true ) && empty( $params['allow_published'] ) ) {
-			return new \WP_Error(
-				'waygate_page_protected',
-				sprintf( 'Page status is "%s"; pass allow_published to apply changes.', $page->post_status )
-			);
-		}
 
 		// get_post() already returns unslashed content, so backslashes in block JSON are
 		// intact here; wp_slash() on the write below restores the slashed form
@@ -472,16 +679,10 @@ class Abilities_API {
 		$new_content = Text_Replace::apply( $content, $texts, $links, $images );
 
 		if ( $apply ) {
-			$result = wp_update_post(
-				array(
-					'ID'           => $page->ID,
-					'post_content' => wp_slash( $new_content ),
-				),
-				true
-			);
+			$saved = self::save_content( $page, $stored, $new_content );
 
-			if ( is_wp_error( $result ) ) {
-				return $result;
+			if ( is_wp_error( $saved ) ) {
+				return $saved;
 			}
 		}
 

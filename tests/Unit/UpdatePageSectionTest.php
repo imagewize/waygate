@@ -56,6 +56,7 @@ HTML;
 		$GLOBALS['wp_postmeta']     = [];
 		$GLOBALS['wp_posts']        = [];
 		$GLOBALS['wp_user_caps']    = [];
+		$GLOBALS['wp_revisions']    = [];
 		$GLOBALS['wp_last_inserted_post'] = null;
 	}
 
@@ -310,6 +311,39 @@ HTML;
 		$stored = $GLOBALS['wp_posts'][42]['post_content'];
 		$this->assertSame( 2, substr_count( $stored, 'https://example.test/uploads/new.webp' ) );
 		$this->assertStringNotContainsString( 'patterns/shared.webp', $stored );
+	}
+
+	// --- revisions ---
+
+	public function test_apply_saves_the_pre_edit_content_when_page_has_no_revision(): void {
+		$this->add_page( 42, self::MARKUP );
+
+		Abilities_API::update_page_section(
+			[ 'page_id' => 42, 'apply' => true, 'texts' => [ [ 'find' => 'Walk-ins welcome', 'replace' => 'Book online' ] ] ]
+		);
+
+		$this->assertSame( [ self::MARKUP ], $GLOBALS['wp_revisions'][42] );
+	}
+
+	public function test_apply_does_not_add_a_revision_when_one_exists(): void {
+		$this->add_page( 42, self::MARKUP );
+		$GLOBALS['wp_revisions'][42] = [ 'earlier' ];
+
+		Abilities_API::update_page_section(
+			[ 'page_id' => 42, 'apply' => true, 'texts' => [ [ 'find' => 'Walk-ins welcome', 'replace' => 'Book online' ] ] ]
+		);
+
+		$this->assertSame( [ 'earlier' ], $GLOBALS['wp_revisions'][42] );
+	}
+
+	public function test_dry_run_saves_no_revision(): void {
+		$this->add_page( 42, self::MARKUP );
+
+		Abilities_API::update_page_section(
+			[ 'page_id' => 42, 'texts' => [ [ 'find' => 'Walk-ins welcome', 'replace' => 'Book online' ] ] ]
+		);
+
+		$this->assertArrayNotHasKey( 42, $GLOBALS['wp_revisions'] );
 	}
 
 	// --- access control ---
