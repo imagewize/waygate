@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Waygate
  * Plugin URI:  https://github.com/imagewize/waygate
- * Description: AI-powered pattern page builder for the Elayne block theme. Lists registered patterns, creates pages from pattern slugs, and integrates with WordPress AI Client for natural-language page generation.
+ * Description: AI-powered pattern page builder for block themes. Lists registered patterns, creates pages from pattern slugs, edits existing pages, and integrates with WordPress AI Client for natural-language page generation. Works with any block theme; Elayne is the primary supported theme.
  * Version:     1.4.0
  * Author:      Jasper Frumau
  * Author URI:  https://imagewize.com
