@@ -7,6 +7,7 @@
 | `waygate/list-patterns` | Server | `edit_posts` | Lists patterns; optional `category` filter, e.g. `hero` |
 | `waygate/get-pattern` | Server | `edit_posts` | One pattern's markup plus the exact `texts`, `links` and numbered image slots that `create-page` can replace (`slug`) |
 | `waygate/create-page` | Server | `publish_pages` | Creates a page from an ordered list of patterns (`title`, `patterns`, `status`); returns `warnings` |
+| `waygate/update-page-section` | Server | `edit_pages` | Applies text, link and image replacements to an existing page (`page_id`, `texts`, `links`, `images`, `apply`, `allow_published`); dry run by default |
 | `waygate/insert-pattern` | Block editor | — | Inserts a pattern (`slug`) at the cursor |
 
 The server abilities are in the `waygate` category and exposed over REST at
@@ -48,6 +49,32 @@ attachment.
 - Once any section has pairs, every pattern on the page is inlined instead of stored as a
   `wp:pattern` reference. A page made only of Aludra patterns goes to `aludra/compose-page`
   with the pairs passed on.
+
+### Editing an existing page
+
+`waygate/update-page-section` applies the same replacements to a page that already exists:
+
+```json
+{
+  "page_id": 42,
+  "texts": [{ "find": "Colour and cuts in Utrecht", "replace": "Colour and cuts in Amsterdam" }],
+  "links": [{ "find": "/book", "replace": "/contact" }],
+  "images": [{ "n": 0, "id": 87 }]
+}
+```
+
+- Finds come verbatim from the page's own content (or from `waygate/get-pattern` for its source
+  pattern); image pairs address the page's image slots, numbered from 0 in document order.
+- A page stored as `wp:pattern` references (create-page with plain slugs) is inlined first when
+  replacements are given, so its texts, links and image slots can match; `apply` stores the page
+  with the references expanded, and a warning says so.
+- Dry run by default: with `apply` omitted or false nothing is written; the response reports
+  `changed` and `warnings` for finds that matched nothing.
+- Applying to anything but a draft, pending or auto-draft page (publish, private, future, …)
+  needs `allow_published: true`. WordPress saves a revision on apply, so a bad edit rolls back
+  in the editor.
+- Image slots are deduplicated by URL: replacing one slot rewrites every occurrence of that URL
+  (reported in `warnings`), and slots left unfilled keep the original image (also reported).
 
 ## REST endpoints
 

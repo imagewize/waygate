@@ -71,6 +71,21 @@ function wp_insert_post( array $args, bool $wp_error = false ): int|WP_Error {
 	return 1;
 }
 
+function wp_update_post( array $args, bool $wp_error = false ): int|WP_Error {
+	$id = (int) ( $args['ID'] ?? 0 );
+
+	if ( ! isset( $GLOBALS['wp_posts'][ $id ] ) ) {
+		return $wp_error ? new WP_Error( 'invalid_post', 'Invalid post ID.' ) : 0;
+	}
+
+	// Like core, unslash the input, so tests see what would reach the database.
+	foreach ( $args as $key => $value ) {
+		$GLOBALS['wp_posts'][ $id ][ $key ] = is_string( $value ) ? stripslashes( $value ) : $value;
+	}
+
+	return $id;
+}
+
 $GLOBALS['wp_options']   = [];
 $GLOBALS['wp_abilities'] = [];
 
@@ -86,7 +101,12 @@ function wp_get_ability( string $name ): ?object {
 	return $GLOBALS['wp_abilities'][ $name ] ?? null;
 }
 
+$GLOBALS['wp_user_caps'] = [];
+
 function current_user_can( string $capability ): bool {
+	if ( array_key_exists( $capability, $GLOBALS['wp_user_caps'] ) ) {
+		return (bool) $GLOBALS['wp_user_caps'][ $capability ];
+	}
 	return true;
 }
 

@@ -16,7 +16,7 @@ Waygate turns a sentence like *"a homepage for a nail salon with services, price
 - **Stays in its lane.** Pick a vertical (legal, spa, salon …) so a law firm never gets a spa hero.
 - **Any provider.** Mistral, Claude, OpenAI or Gemini, through the WordPress 7.0 AI Client. Keys can live in `.env`, not the database.
 - **No AI needed.** `wp waygate build` assembles pages from a JSON map, for repeatable demo and staging sites.
-- **Built for agents too.** Abilities API and REST endpoints let external tools list patterns and create pages.
+- **Built for agents too.** Abilities API and REST endpoints let external tools list patterns, create pages and edit existing ones.
 - **Elayne and Aludra.** Made for the [Elayne](https://github.com/imagewize/elayne) theme; works with any block theme, and can mix in [Aludra](https://github.com/imagewize/aludra) sections.
 
 ## Getting started

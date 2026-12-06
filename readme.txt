@@ -4,7 +4,7 @@ Tags: patterns, page-builder, ai, block-theme, gutenberg
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 8.3
-Stable tag: 1.4.0
+Stable tag: 1.5.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -75,6 +75,9 @@ Yes. Waygate exposes REST endpoints (`GET /wp-json/waygate/v1/patterns`, `POST /
 
 == Changelog ==
 
+= 1.5.0 =
+* Added: `waygate/update-page-section` ability — edit an existing pattern-built page from agents or REST with text, link and image-slot replacements; dry run by default, `allow_published` guard for non-draft pages, stored `wp:pattern` references inlined so pages created from plain slugs are editable
+
 = 1.4.0 =
 * Added: AI image selection from the Media Library; `waygate/get-pattern` lists a pattern's image slots and `waygate/create-page` accepts `images` pairs
 * Added: Page template select in the AI form
@@ -126,6 +129,9 @@ limit WordPress.org enforces. The complete history is in CHANGELOG.md:
 https://github.com/imagewize/waygate/blob/main/CHANGELOG.md
 
 == Upgrade Notice ==
+
+= 1.5.0 =
+Adds the `waygate/update-page-section` ability for editing existing pattern-built pages. No breaking changes.
 
 = 1.4.0 =
 Adds AI image selection from the Media Library, a page template picker and timeout-proof stepwise AI generation. Tested with WordPress 7.2.
